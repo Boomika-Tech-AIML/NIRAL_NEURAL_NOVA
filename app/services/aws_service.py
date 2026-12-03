@@ -116,14 +116,19 @@ def create_session():
 
 
 def current_config(key):
+    import os
     from flask import current_app
 
     try:
-        return current_app.config.get(key)
-    except RuntimeError:  # outside application context (CLI/tests)
+        value = current_app.config.get(key)
+        if value:
+            return value
+    except RuntimeError:
+        pass
+
         from config import get_config
 
-        return getattr(get_config(), key, None)
+        return getattr(get_config(), key, None) or os.environ.get(key) or None 
 
 
 def test_connection() -> dict:

@@ -12,8 +12,9 @@ async function fetchJSON(url, options = {}) {
   }
   if (opts.body) {
     opts.headers["Content-Type"] = "application/json";
-    opts.headers["X-CSRF-Token"] = window.CSRF_TOKEN;
-  }
+  } 
+  opts.headers["X-CSRF-Token"] = window.CSRF_TOKEN;
+  
   const resp = await fetch(url, opts);
   let data = {};
   try { data = await resp.json(); } catch (e) { /* non-JSON response */ }
