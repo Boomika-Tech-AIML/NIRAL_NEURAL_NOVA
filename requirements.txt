@@ -32,3 +32,4 @@ reportlab>=4.1.0         # PDF report generation
 
 # --- Testing (optional, for running the test suite) ---
 pytest>=8.0.0
+gunicorn>=22.0.0; sys_platform != "win32"
