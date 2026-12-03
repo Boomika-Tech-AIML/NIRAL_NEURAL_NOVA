@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Not found{% endblock %}
+{% block page_title %}<i class="bi bi-search me-2"></i>Not found{% endblock %}
+{% block content %}
+<div class="card"><div class="card-body text-center py-5">
+  <i class="bi bi-cloud-slash display-3 text-secondary"></i>
+  <h4 class="mt-3">404 - Page or resource not found</h4>
+  <p class="text-secondary">The page you requested does not exist, or the resource was removed.</p>
+  <a href="{{ url_for('dashboard.index') }}" class="btn btn-info text-dark">Back to dashboard</a>
+</div></div>
+{% endblock %}

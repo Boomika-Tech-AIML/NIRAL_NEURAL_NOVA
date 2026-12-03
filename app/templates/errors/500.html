@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Server error{% endblock %}
+{% block page_title %}<i class="bi bi-bug me-2 text-danger"></i>Server error{% endblock %}
+{% block content %}
+<div class="card"><div class="card-body text-center py-5">
+  <i class="bi bi-exclamation-triangle display-3 text-warning"></i>
+  <h4 class="mt-3">500 - Something went wrong</h4>
+  <p class="text-secondary">The error was logged. Check the console output of <code>run.py</code>
+  (or <code>logs/</code>) for details - common causes: MySQL not running, missing migration,
+  invalid AWS credentials.</p>
+  <a href="{{ url_for('dashboard.index') }}" class="btn btn-info text-dark">Back to dashboard</a>
+</div></div>
+{% endblock %}

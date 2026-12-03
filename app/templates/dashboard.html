@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}<i class="bi bi-speedometer2 me-2"></i>Dashboard{% endblock %}
+{% block content %}
+<div class="row g-3 mb-3">
+  {% if not k.has_any_account %}
+  <div class="col-12">
+    <div class="card empty-state-card">
+      <div class="card-body text-center py-5">
+        <i class="bi bi-cloud-slash display-3 text-secondary"></i>
+        <h5 class="mt-3">No AWS account connected yet</h5>
+        <p class="text-secondary mb-4">Connect your AWS account to start monitoring EC2 instances,
+          costs and utilization. No EC2 instances yet? No problem - the app shows a clear empty state
+          until you launch them.</p>
+        <a href="{{ url_for('aws.settings_page') }}" class="btn btn-info text-dark"><i class="bi bi-plug me-1"></i>Connect AWS now</a>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="col-6 col-md-4 col-xl-2"><div class="card kpi-card"><div class="card-body">
+    <div class="kpi-icon bg-info bg-opacity-10 text-info"><i class="bi bi-hdd-stack"></i></div>
+    <div class="kpi-value">{{ k.total_instances }}</div><div class="kpi-label">Total EC2 instances</div>
+  </div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="card kpi-card"><div class="card-body">
+    <div class="kpi-icon bg-success bg-opacity-10 text-success"><i class="bi bi-play-circle"></i></div>
+    <div class="kpi-value">{{ k.running_instances }}</div><div class="kpi-label">Running</div>
+  </div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="card kpi-card"><div class="card-body">
+    <div class="kpi-icon bg-secondary bg-opacity-10 text-secondary"><i class="bi bi-pause-circle"></i></div>
+    <div class="kpi-value">{{ k.stopped_instances }}</div><div class="kpi-label">Stopped</div>
+  </div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="card kpi-card"><div class="card-body">
+    <div class="kpi-icon bg-warning bg-opacity-10 text-warning"><i class="bi bi-hourglass-split"></i></div>
+    <div class="kpi-value">{{ k.cost.idle.idle_count if k.cost else '-' }}</div><div class="kpi-label">Idle resources</div>
+  </div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="card kpi-card"><div class="card-body">
+    <div class="kpi-icon bg-info bg-opacity-10 text-info"><i class="bi bi-cpu"></i></div>
+    <div class="kpi-value">{{ '%.1f%%'|format(k.avg_cpu) if k.avg_cpu is not none else 'n/a' }}</div><div class="kpi-label">Avg CPU (7d)</div>
+  </div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="card kpi-card"><div class="card-body">
+    <div class="kpi-icon bg-info bg-opacity-10 text-info"><i class="bi bi-memory"></i></div>
+    <div class="kpi-value">{{ '%.1f%%'|format(k.avg_memory) if k.avg_memory is not none else 'n/a*' }}</div><div class="kpi-label">Avg memory (7d)*</div>
+  </div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-md-6 col-xl-4"><div class="card kpi-card"><div class="card-body">
+    <div class="kpi-icon bg-success bg-opacity-10 text-success"><i class="bi bi-cash-coin"></i></div>
+    <div class="kpi-value">{{ 'USD %s'|format('%.2f'|format(k.cost.mtd_cost)) if k.cost else 'n/a' }}</div>
+    <div class="kpi-label">Current month AWS cost (actual)</div>
+  </div></div></div>
+  <div class="col-md-6 col-xl-4"><div class="card kpi-card"><div class="card-body">
+    <div class="kpi-icon bg-danger bg-opacity-10 text-danger"><i class="bi bi-trash3"></i></div>
+    <div class="kpi-value">{{ 'USD %s'|format('%.2f'|format(k.cost.idle.idle_monthly_waste)) if k.cost else 'n/a' }}</div>
+    <div class="kpi-label">Estimated unnecessary expense / month</div>
+  </div></div></div>
+  <div class="col-md-6 col-xl-4"><div class="card kpi-card"><div class="card-body">
+    <div class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="bi bi-piggy-bank"></i></div>
+    <div class="kpi-value">{{ 'USD %s'|format('%.2f'|format(k.cost.savings.potential_monthly)) if k.cost else 'n/a' }}</div>
+    <div class="kpi-label">Potential savings / month (estimate)</div>
+  </div></div></div>
+</div>
+{% if k.avg_memory is none %}
+<p class="small text-secondary"><i class="bi bi-info-circle me-1"></i>*Memory requires the CloudWatch Agent on your instances. Until it is installed, memory-based idle detection shows "insufficient data" rather than guessing.</p>
+{% endif %}
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-graph-up me-2"></i>Cost trend (last 30 days, actual)</span>
+        <span class="badge source-badge">AWS Cost Explorer</span>
+      </div>
+      <div class="card-body"><canvas id="dailyCostChart" height="120"></canvas>
+        <div id="dailyCostEmpty" class="empty-chart-note d-none">No billing data yet - connect AWS and run a sync.</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header"><i class="bi bi-pie-chart me-2"></i>Cost by AWS service (last 30 days)</div>
+      <div class="card-body"><canvas id="serviceChart" height="200"></canvas>
+        <div id="serviceEmpty" class="empty-chart-note d-none">No billing data yet.</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header"><i class="bi bi-cpu me-2"></i>Average utilization per resource (last 24h)</div>
+      <div class="card-body"><canvas id="utilChart" height="150"></canvas>
+        <div id="utilEmpty" class="empty-chart-note d-none">No CloudWatch metrics yet - connect AWS and run a sync.</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-bell me-2"></i>Recent alerts</span>
+        <a href="{{ url_for('alerts.page') }}" class="small text-info text-decoration-none">View all</a></div>
+      <div class="card-body p-0">
+        {% if k.recent_alerts %}
+        <ul class="list-group list-group-flush">
+          {% for a in k.recent_alerts %}
+          <li class="list-group-item bg-transparent d-flex justify-content-between align-items-start py-2">
+            <div>
+              <span class="badge severity-{{ a.severity|lower }} me-2">{{ a.severity }}</span>
+              <span class="small">{{ a.alert_title }}</span>
+            </div>
+            <span class="small text-secondary text-nowrap">{{ a.detected_at }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="p-4 text-center text-secondary small"><i class="bi bi-check-circle me-1"></i>No alerts. Everything looks calm.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    fetchJSON("/api/dashboard/charts").then((res) => {
+      if (!res.ok) { toast(res.error || "Failed to load charts", "danger"); return; }
+      // Daily cost line
+      const daily = res.daily_costs || {dates: [], values: []};
+      toggle("dailyCostEmpty", daily.values.length === 0);
+      lineChart("dailyCostChart", daily.dates, [{
+        label: "Daily cost (USD)", data: daily.values, borderColor: "#22d3ee",
+        backgroundColor: "rgba(34,211,238,0.15)", fill: true, tension: 0.3
+      }]);
+      // Service pie
+      const svc = res.services || {labels: [], values: []};
+      toggle("serviceEmpty", svc.labels.length === 0);
+      pieChart("serviceChart", svc.labels, svc.values);
+      // Utilization bars
+      const util = res.utilization || [];
+      toggle("utilEmpty", util.length === 0);
+      groupedBarChart("utilChart", util.map(u => u.label),
+        [{label: "CPU %", data: util.map(u => u.cpu), color: "#22d3ee"},
+         {label: "Memory %", data: util.map(u => u.memory), color: "#a78bfa"}]);
+    }).catch(e => toast("Chart load failed: " + e.message, "danger"));
+  });
+</script>
+{% endblock %}

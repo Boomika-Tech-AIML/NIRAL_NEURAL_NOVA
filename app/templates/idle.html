@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}Idle Detection{% endblock %}
+{% block page_title %}<i class="bi bi-hourglass-split me-2"></i>Idle Resource Detection{% endblock %}
+{% block content %}
+<div class="row g-3 mb-3">
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header"><i class="bi bi-sliders me-2"></i>Detection rules (configurable)</div>
+      <div class="card-body">
+        <div class="row g-3 align-items-end">
+          <div class="col-md-3">
+            <label class="form-label small">CPU threshold %</label>
+            <input type="number" step="0.1" min="1" max="100" class="form-control form-control-dark" id="cpuThr" value="{{ thresholds.cpu_pct }}">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small">Memory threshold %</label>
+            <input type="number" step="0.1" min="1" max="100" class="form-control form-control-dark" id="memThr" value="{{ thresholds.memory_pct }}">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small">History window (days)</label>
+            <input type="number" min="1" max="90" class="form-control form-control-dark" id="lookback" value="{{ thresholds.lookback_days }}">
+          </div>
+          <div class="col-md-3 d-flex gap-2">
+            <button class="btn btn-info text-dark flex-grow-1" id="btnRun"><i class="bi bi-play-fill me-1"></i>Run detection</button>
+            <button class="btn btn-outline-secondary" id="btnSaveThr" title="Save thresholds for future runs"><i class="bi bi-save"></i></button>
+          </div>
+        </div>
+        <div class="form-text">
+          A resource is <b>IDLE</b> only when BOTH average CPU and average memory stay under the thresholds for the
+          whole window. If required metrics are unavailable (e.g. no CloudWatch Agent for memory), the resource is
+          marked <b>INSUFFICIENT_DATA</b> and is never classified as idle.
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    {% set waste_total = namespace(v=0) %}
+    {% for r in results %}{% if r.classification == 'IDLE' %}{% set waste_total.v = waste_total.v + r.estimated_monthly_saving %}{% endif %}{% endfor %}
+    <div class="card kpi-card"><div class="card-body d-flex flex-column justify-content-center">
+      <div class="kpi-value text-danger">USD {{ '%.2f'|format(waste_total.v) }}</div>
+      <div class="kpi-label">Estimated monthly waste (idle only, hourly x 720)</div>
+    </div></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <span><i class="bi bi-table me-2"></i>Detection results ({{ results|length }} resource(s) checked)</span>
+    <div class="d-flex gap-2 small">
+      {% for cls, label in [('IDLE','Idle'),('UNDERUTILIZED','Underutilized'),('ACTIVE','Active'),('INSUFFICIENT_DATA','Insufficient data'),('TERMINATED','Terminated')] %}
+      <button class="btn btn-sm btn-outline-secondary filter-chip" data-cls="{{ cls }}">{{ label }}</button>
+      {% endfor %}
+      <button class="btn btn-sm btn-outline-info filter-chip active" data-cls="">All</button>
+    </div>
+  </div>
+  {% if results %}
+  <div class="table-responsive">
+    <table class="table table-dark-clean align-middle" id="idleTable">
+      <thead>
+        <tr><th>Resource</th><th>Instance ID</th><th>Type</th><th>State</th>
+          <th>Avg CPU %</th><th>Avg Mem %</th><th>Samples</th><th>Source</th>
+          <th>Est. cost/mo</th><th>Est. saving/mo</th><th>Classification</th><th>Reason</th></tr>
+      </thead>
+      <tbody>
+        {% for r in results %}
+        <tr data-cls="{{ r.classification }}">
+          <td class="fw-semibold">{{ r.name }}</td>
+          <td class="font-monospace small">{{ r.cloud_resource_id }}</td>
+          <td>{{ r.instance_type or '-' }}</td>
+          <td><span class="badge state-{{ r.state|lower }}">{{ r.state }}</span></td>
+          <td>{{ '%.2f'|format(r.avg_cpu) if r.avg_cpu is not none else '-' }}</td>
+          <td>{{ '%.2f'|format(r.avg_memory) if r.avg_memory is not none else '-' }}</td>
+          <td>{{ r.samples }}</td>
+          <td><span class="badge {{ 'source-badge' if r.data_source == 'AWS_CLOUDWATCH' else 'badge-estimate' }}">{{ (r.data_source or '').replace('AWS_','') }}</span></td>
+          <td>USD {{ '%.2f'|format(r.monthly_cost_estimate) }}<span class="text-secondary small"> est.</span></td>
+          <td>{{ 'USD %.2f'|format(r.estimated_monthly_saving) if r.estimated_monthly_saving else '-' }}</td>
+          <td><span class="badge cls-{{ r.classification|lower }}">{{ r.classification.replace('_',' ') }}</span></td>
+          <td class="small text-secondary" style="max-width:320px">{{ r.reason }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="card-body text-center py-5">
+    <i class="bi bi-inbox display-3 text-secondary"></i>
+    <h5 class="mt-3">No resources to analyse</h5>
+    <p class="text-secondary mb-0">Connect AWS and sync your EC2 instances first, or insert sample data
+      from the Admin tools (database/seed_data.py) to try the workflow.</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  document.getElementById("btnRun").onclick = () => {
+    const payload = {
+      cpu_threshold: parseFloat(document.getElementById("cpuThr").value),
+      memory_threshold: parseFloat(document.getElementById("memThr").value),
+      lookback_days: parseInt(document.getElementById("lookback").value, 10)
+    };
+    setLoading(true, "Analysing historical utilization...");
+    fetchJSON("/api/idle/run", {method: "POST", body: JSON.stringify(payload)}).then(res => {
+      setLoading(false);
+      toast(res.message || res.error, res.ok ? "success" : "danger");
+      if (res.ok) setTimeout(() => location.reload(), 1400);
+    }).catch(e => { setLoading(false); toast(e.message, "danger"); });
+  };
+
+  document.getElementById("btnSaveThr").onclick = () => {
+    const payload = {
+      idle_cpu_threshold: document.getElementById("cpuThr").value,
+      idle_memory_threshold: document.getElementById("memThr").value,
+      idle_lookback_days: document.getElementById("lookback").value
+    };
+    fetchJSON("/api/idle/thresholds", {method: "POST", body: JSON.stringify(payload)})
+      .then(res => toast(res.message || res.error, res.ok ? "success" : "danger"))
+      .catch(e => toast(e.message, "danger"));
+  };
+
+  // classification filter chips
+  document.querySelectorAll(".filter-chip").forEach(chip => {
+    chip.onclick = () => {
+      document.querySelectorAll(".filter-chip").forEach(c => c.classList.remove("active"));
+      chip.classList.add("active");
+      const cls = chip.dataset.cls;
+      document.querySelectorAll("#idleTable tbody tr").forEach(tr => {
+        tr.style.display = (!cls || tr.dataset.cls === cls) ? "" : "none";
+      });
+    };
+  });
+});
+</script>
+{% endblock %}

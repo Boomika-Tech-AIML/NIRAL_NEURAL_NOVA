@@ -1,0 +1,323 @@
+{% extends "base.html" %}
+{% block title %}Alerts &amp; Notifications{% endblock %}
+{% block page_title %}<i class="bi bi-bell me-2"></i>Alerts &amp; Notifications{% endblock %}
+{% block content %}
+<ul class="nav nav-tabs mb-3" role="tablist">
+  <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabAlerts" type="button">
+    <i class="bi bi-bell me-1"></i>Alerts {% if open_total %}<span class="badge bg-danger">{{ open_total }} open</span>{% endif %}</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabEmail" type="button">
+    <i class="bi bi-envelope me-1"></i>Email (SMTP)</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabMobile" type="button">
+    <i class="bi bi-phone me-1"></i>Mobile (FCM)</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabBudget" type="button">
+    <i class="bi bi-wallet2 me-1"></i>Budget &amp; thresholds</button></li>
+</ul>
+
+<div class="tab-content">
+  <!-- ================= Alerts ================= -->
+  <div class="tab-pane fade show active" id="tabAlerts">
+    <div class="card">
+      <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span><i class="bi bi-list-ul me-2"></i>Alerts</span>
+        <form method="get" class="d-flex gap-2">
+          <select name="severity" class="form-select form-select-dark form-select-sm w-auto">
+            <option value="">All severities</option>
+            {% for s in ['INFO','LOW','MEDIUM','HIGH','CRITICAL'] %}
+            <option value="{{ s }}" {{ 'selected' if filters.severity == s }}>{{ s }}</option>
+            {% endfor %}
+          </select>
+          <select name="type" class="form-select form-select-dark form-select-sm w-auto">
+            <option value="">All types</option>
+            {% for t in ['IDLE_RESOURCE','USAGE_ANOMALY','COST_THRESHOLD','SYNC_ERROR','OTHER'] %}
+            <option value="{{ t }}" {{ 'selected' if filters.type == t }}>{{ t.replace('_',' ') }}</option>
+            {% endfor %}
+          </select>
+          <button class="btn btn-sm btn-info text-dark">Filter</button>
+        </form>
+      </div>
+      {% if alerts %}
+      <div class="table-responsive">
+      <table class="table table-dark-clean align-middle">
+        <thead><tr><th>#</th><th>Severity</th><th>Type</th><th>Title &amp; message</th><th>Resource</th><th>Detected</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>
+          {% for a in alerts %}
+          <tr>
+            <td>{{ a.alert_id }}</td>
+            <td><span class="badge severity-{{ a.severity|lower }}">{{ a.severity }}</span></td>
+            <td class="small">{{ a.alert_type.replace('_',' ') }}</td>
+            <td style="max-width:420px"><div class="fw-semibold">{{ a.alert_title }}</div>
+              <div class="small text-secondary">{{ a.alert_message }}</div></td>
+            <td class="small">{{ a.resource_name or '-' }}</td>
+            <td class="small text-secondary text-nowrap">{{ a.detected_at }}</td>
+            <td><span class="badge alert-{{ a.status|lower }}">{{ a.status }}</span></td>
+            <td>
+              <div class="d-flex gap-1">
+                {% if a.status == 'OPEN' %}
+                <button class="btn btn-sm btn-outline-warning btn-alert-status" data-id="{{ a.alert_id }}" data-status="ACKNOWLEDGED">Ack</button>
+                {% endif %}
+                {% if a.status != 'RESOLVED' %}
+                <button class="btn btn-sm btn-outline-success btn-alert-status" data-id="{{ a.alert_id }}" data-status="RESOLVED">Resolve</button>
+                {% endif %}
+                {% if a.status != 'DISMISSED' %}
+                <button class="btn btn-sm btn-outline-secondary btn-alert-status" data-id="{{ a.alert_id }}" data-status="DISMISSED">Dismiss</button>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+      <div class="card-body text-center py-5">
+        <i class="bi bi-bell-slash display-3 text-secondary"></i>
+        <p class="text-secondary mt-3 mb-0">No alerts{{ ' for the selected filters' if filters.severity or filters.type else '' }}.
+          Alerts appear when idle resources, anomalies, budget limits or sync errors are detected.</p>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- ================= Email ================= -->
+  <div class="tab-pane fade" id="tabEmail">
+    <div class="card">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-envelope-gear me-2"></i>Email notification configuration</span>
+        <span class="badge {{ 'bg-success' if email_configured[0] else 'bg-warning text-dark' }}">
+          {{ 'Configured' if email_configured[0] else 'Incomplete' }}</span>
+      </div>
+      <div class="card-body">
+        {% if not email_configured[0] and email_configured[1] %}
+        <div class="alert alert-warning py-2 small">{{ email_configured[1] }}</div>
+        {% endif %}
+        <form id="emailForm" class="row g-3">
+          <div class="col-12 form-check form-switch">
+            <input class="form-check-input" type="checkbox" id="emailEnabled" {{ 'checked' if settings.email_enabled }}>
+            <label class="form-check-label" for="emailEnabled">Enable email notifications</label>
+          </div>
+          <div class="col-md-8"><label class="form-label small">SMTP host</label>
+            <input class="form-control form-control-dark" id="smtpHost" value="{{ settings.smtp_host or '' }}" placeholder="smtp.gmail.com"></div>
+          <div class="col-md-4"><label class="form-label small">SMTP port</label>
+            <input type="number" class="form-control form-control-dark" id="smtpPort" value="{{ settings.smtp_port or 587 }}"></div>
+          <div class="col-md-6"><label class="form-label small">SMTP username</label>
+            <input class="form-control form-control-dark" id="smtpUser" value="{{ settings.smtp_user or '' }}"></div>
+          <div class="col-md-6"><label class="form-label small">SMTP password
+            {% if settings.smtp_password_set %}<span class="badge bg-success ms-1">saved (encrypted)</span>{% endif %}</label>
+            <input type="password" class="form-control form-control-dark" id="smtpPassword" placeholder="{{ 'leave empty to keep current' if settings.smtp_password_set else 'app password / password' }}"></div>
+          <div class="col-md-6"><label class="form-label small">From address</label>
+            <input type="email" class="form-control form-control-dark" id="mailFrom" value="{{ settings.mail_from or '' }}"></div>
+          <div class="col-md-6"><label class="form-label small">To (admin, comma-separated)</label>
+            <input class="form-control form-control-dark" id="mailTo" value="{{ settings.mail_to or '' }}"></div>
+          <div class="col-12 form-check form-switch">
+            <input class="form-check-input" type="checkbox" id="smtpTls" {{ 'checked' if settings.smtp_use_tls }}>
+            <label class="form-check-label" for="smtpTls">Use STARTTLS</label>
+          </div>
+          <div class="col-12 d-flex gap-2">
+            <button type="submit" class="btn btn-info text-dark"><i class="bi bi-save me-1"></i>Save email settings</button>
+            <button type="button" class="btn btn-outline-info" id="btnTestEmail"><i class="bi bi-send me-1"></i>Send test email</button>
+          </div>
+        </form>
+        <p class="small text-secondary mt-3 mb-0">Alerts of severity HIGH/CRITICAL are emailed automatically
+          (idle resources, anomalies, budget limits, sync errors). The password is stored encrypted (Fernet, key from SECRET_KEY).</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= Mobile ================= -->
+  <div class="tab-pane fade" id="tabMobile">
+    <div class="card">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-phone me-2"></i>Firebase Cloud Messaging (push)</span>
+        <span class="badge {{ 'bg-success' if fcm_configured[0] else 'bg-warning text-dark' }}">
+          {{ 'Configured' if fcm_configured[0] else 'Not configured' }}</span>
+      </div>
+      <div class="card-body">
+        {% if not fcm_configured[0] and fcm_configured[1] %}
+        <div class="alert alert-warning py-2 small">{{ fcm_configured[1] }}</div>
+        {% endif %}
+        <form id="fcmForm" class="row g-3">
+          <div class="col-12 form-check form-switch">
+            <input class="form-check-input" type="checkbox" id="fcmEnabled" {{ 'checked' if settings.fcm_enabled }}>
+            <label class="form-check-label" for="fcmEnabled">Enable push notifications</label>
+          </div>
+          <div class="col-md-6"><label class="form-label small">Firebase project id</label>
+            <input class="form-control form-control-dark" id="fcmProject" value="{{ settings.fcm_project_id or '' }}"></div>
+          <div class="col-md-6"><label class="form-label small">Service-account JSON path</label>
+            <input class="form-control form-control-dark" id="fcmPath" value="{{ settings.fcm_credentials_path or '' }}"
+                   placeholder="C:\firebase\service-account.json"></div>
+          <div class="col-12 d-flex gap-2">
+            <button type="submit" class="btn btn-info text-dark"><i class="bi bi-save me-1"></i>Save FCM settings</button>
+            <button type="button" class="btn btn-outline-info" id="btnTestFcm"><i class="bi bi-send me-1"></i>Send test push</button>
+          </div>
+        </form>
+        <hr>
+        <h6 class="small fw-bold">Registered devices</h6>
+        <form id="deviceForm" class="row g-2 align-items-end mb-3">
+          <div class="col-md-3"><input class="form-control form-control-sm form-control-dark" id="deviceName" placeholder="Device name"></div>
+          <div class="col-md-2">
+            <select class="form-select form-select-sm form-select-dark" id="devicePlatform">
+              <option value="android">Android</option><option value="ios">iOS</option><option value="web">Web</option>
+            </select>
+          </div>
+          <div class="col-md-5"><input class="form-control form-control-sm form-control-dark" id="deviceToken" placeholder="FCM device token"></div>
+          <div class="col-md-2"><button type="submit" class="btn btn-sm btn-success w-100"><i class="bi bi-plus-lg"></i> Register</button></div>
+        </form>
+        {% if devices %}
+        <div class="table-responsive">
+        <table class="table table-dark-clean table-sm mb-0">
+          <thead><tr><th>Device</th><th>Platform</th><th>Active</th><th>Last push</th><th>Result</th><th></th></tr></thead>
+          <tbody>
+            {% for d in devices %}
+            <tr>
+              <td>{{ d.device_name }}</td><td>{{ d.platform }}</td>
+              <td><span class="badge {{ 'bg-success' if d.is_active else 'bg-secondary' }}">{{ 'yes' if d.is_active else 'no' }}</span></td>
+              <td class="small text-secondary">{{ d.last_sent_at or '-' }}</td>
+              <td class="small text-secondary">{{ d.last_result or '-' }}</td>
+              <td class="d-flex gap-1">
+                <button class="btn btn-sm btn-outline-info btn-device-test" data-id="{{ d.device_id }}"><i class="bi bi-send"></i></button>
+                <button class="btn btn-sm btn-outline-warning btn-device-toggle" data-id="{{ d.device_id }}"><i class="bi bi-toggle-{{ 'on' if d.is_active else 'off' }}"></i></button>
+                <button class="btn btn-sm btn-outline-danger btn-device-delete" data-id="{{ d.device_id }}"><i class="bi bi-trash"></i></button>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        </div>
+        {% else %}
+        <p class="small text-secondary mb-0">No devices registered. Register your phone's FCM token to receive push alerts.
+          Delivery status (real FCM HTTP responses) is shown per device.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= Budget ================= -->
+  <div class="tab-pane fade" id="tabBudget">
+    <div class="card">
+      <div class="card-header"><i class="bi bi-wallet2 me-2"></i>Budget &amp; idle-detection thresholds</div>
+      <div class="card-body">
+        <form id="budgetForm" class="row g-3">
+          <div class="col-md-6"><label class="form-label small">Monthly budget (USD, 0 = disabled)</label>
+            <input type="number" min="0" step="1" class="form-control form-control-dark" id="budgetVal" value="{{ '%g'|format(budget) }}"></div>
+          <div class="col-md-2"><label class="form-label small">CPU thr. %</label>
+            <input type="number" step="0.1" min="1" max="100" class="form-control form-control-dark" id="cpuThr" value="{{ thresholds.cpu_pct }}"></div>
+          <div class="col-md-2"><label class="form-label small">Mem thr. %</label>
+            <input type="number" step="0.1" min="1" max="100" class="form-control form-control-dark" id="memThr" value="{{ thresholds.memory_pct }}"></div>
+          <div class="col-md-2"><label class="form-label small">Lookback days</label>
+            <input type="number" min="1" max="90" class="form-control form-control-dark" id="lookback" value="{{ thresholds.lookback_days }}"></div>
+          <div class="col-12"><button type="submit" class="btn btn-info text-dark"><i class="bi bi-save me-1"></i>Save budget &amp; thresholds</button></div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const isAdmin = {{ 'true' if current_user and current_user.role == 'ADMIN' else 'false' }};
+function needAdmin() { if (!isAdmin) { toast("Administrator role required.", "warning"); return true; } return false; }
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll(".btn-alert-status").forEach(b => b.onclick = () => {
+    fetchJSON(`/api/alerts/${b.dataset.id}/status`, {method: "POST",
+      body: JSON.stringify({status: b.dataset.status})})
+      .then(res => { toast(res.message || res.error, res.ok ? "success" : "danger");
+        if (res.ok) setTimeout(() => location.reload(), 700); })
+      .catch(e => toast(e.message, "danger"));
+  });
+
+  document.getElementById("emailForm").onsubmit = (ev) => {
+    ev.preventDefault();
+    if (needAdmin()) return;
+    const payload = {
+      email_enabled: document.getElementById("emailEnabled").checked,
+      smtp_host: document.getElementById("smtpHost").value,
+      smtp_port: document.getElementById("smtpPort").value,
+      smtp_user: document.getElementById("smtpUser").value,
+      smtp_password: document.getElementById("smtpPassword").value,
+      mail_from: document.getElementById("mailFrom").value,
+      mail_to: document.getElementById("mailTo").value,
+      smtp_use_tls: document.getElementById("smtpTls").checked
+    };
+    fetchJSON("/api/notifications/email", {method: "POST", body: JSON.stringify(payload)})
+      .then(res => { toast(res.message || res.error, res.ok ? "success" : "danger");
+        if (res.ok) setTimeout(() => location.reload(), 900); })
+      .catch(e => toast(e.message, "danger"));
+  };
+  document.getElementById("btnTestEmail").onclick = () => {
+    if (needAdmin()) return;
+    setLoading(true, "Sending test email via SMTP...");
+    fetchJSON("/api/notifications/email/test", {method: "POST", body: "{}"})
+      .then(res => { setLoading(false); toast(res.message || res.error, res.ok ? "success" : "danger"); })
+      .catch(e => { setLoading(false); toast(e.message, "danger"); });
+  };
+
+  document.getElementById("fcmForm").onsubmit = (ev) => {
+    ev.preventDefault();
+    if (needAdmin()) return;
+    fetchJSON("/api/notifications/fcm", {method: "POST", body: JSON.stringify({
+      fcm_enabled: document.getElementById("fcmEnabled").checked,
+      fcm_project_id: document.getElementById("fcmProject").value,
+      fcm_credentials_path: document.getElementById("fcmPath").value
+    })}).then(res => { toast(res.message || res.error, res.ok ? "success" : "danger");
+        if (res.ok) setTimeout(() => location.reload(), 900); })
+      .catch(e => toast(e.message, "danger"));
+  };
+  document.getElementById("btnTestFcm").onclick = () => {
+    if (needAdmin()) return;
+    setLoading(true, "Sending FCM test push...");
+    fetchJSON("/api/notifications/fcm/test", {method: "POST", body: "{}"})
+      .then(res => { setLoading(false); toast(res.message || res.error, res.ok ? "success" : "danger");
+        if (res.ok) setTimeout(() => location.reload(), 900); })
+      .catch(e => { setLoading(false); toast(e.message, "danger"); });
+  };
+
+  document.getElementById("deviceForm").onsubmit = (ev) => {
+    ev.preventDefault();
+    fetchJSON("/api/notifications/devices", {method: "POST", body: JSON.stringify({
+      device_name: document.getElementById("deviceName").value,
+      platform: document.getElementById("devicePlatform").value,
+      fcm_token: document.getElementById("deviceToken").value
+    })}).then(res => { toast(res.message || res.error, res.ok ? "success" : "danger");
+        if (res.ok) setTimeout(() => location.reload(), 900); })
+      .catch(e => toast(e.message, "danger"));
+  };
+  document.querySelectorAll(".btn-device-test").forEach(b => b.onclick = () => {
+    if (needAdmin()) return;
+    fetchJSON("/api/notifications/fcm/test", {method: "POST",
+      body: JSON.stringify({device_id: parseInt(b.dataset.id, 10)})})
+      .then(res => { toast(res.message || res.error, res.ok ? "success" : "danger");
+        setTimeout(() => location.reload(), 900); })
+      .catch(e => toast(e.message, "danger"));
+  });
+  document.querySelectorAll(".btn-device-toggle").forEach(b => b.onclick = () => {
+    if (needAdmin()) return;
+    fetchJSON(`/api/notifications/devices/${b.dataset.id}/toggle`, {method: "POST", body: "{}"})
+      .then(res => { toast(res.message || res.error, res.ok ? "success" : "danger");
+        setTimeout(() => location.reload(), 700); })
+      .catch(e => toast(e.message, "danger"));
+  });
+  document.querySelectorAll(".btn-device-delete").forEach(b => b.onclick = () => {
+    if (needAdmin()) return;
+    confirmAction("Remove this device?", "The FCM token will be deleted and pushes stop.",
+      () => fetchJSON(`/api/notifications/devices/${b.dataset.id}/delete`, {method: "POST", body: "{}"})
+        .then(res => { toast(res.message || res.error, res.ok ? "success" : "danger");
+          setTimeout(() => location.reload(), 700); })
+        .catch(e => toast(e.message, "danger")));
+  });
+
+  document.getElementById("budgetForm").onsubmit = (ev) => {
+    ev.preventDefault();
+    if (needAdmin()) return;
+    fetchJSON("/api/cost/budget", {method: "POST", body: JSON.stringify({
+      budget_monthly_usd: document.getElementById("budgetVal").value,
+      idle_cpu_threshold: document.getElementById("cpuThr").value,
+      idle_memory_threshold: document.getElementById("memThr").value,
+      idle_lookback_days: document.getElementById("lookback").value
+    })}).then(res => { toast(res.message || res.error, res.ok ? "success" : "danger");
+        if (res.ok) setTimeout(() => location.reload(), 900); })
+      .catch(e => toast(e.message, "danger"));
+  };
+});
+</script>
+{% endblock %}

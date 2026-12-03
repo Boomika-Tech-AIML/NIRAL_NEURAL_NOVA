@@ -1,0 +1,44 @@
+{% extends "base_auth.html" %}
+{% block title %}Create account{% endblock %}
+{% block auth_content %}
+  {% if errors %}
+  <div class="alert alert-danger py-2 small">
+    {% for e in errors %}<div><i class="bi bi-exclamation-circle me-1"></i>{{ e }}</div>{% endfor %}
+  </div>
+  {% endif %}
+  {% if users_exist %}
+  <div class="alert alert-warning py-2 small">
+    An administrator already exists. Registration is closed - new users are created in the <b>Admin Panel</b>.
+  </div>
+  <a href="{{ url_for('auth.login') }}" class="btn btn-outline-info w-100">Go to login</a>
+  {% else %}
+  <div class="alert alert-info py-2 small">
+    <i class="bi bi-stars me-1"></i>First registration - this account becomes the <b>ADMIN</b>.
+  </div>
+  <form method="post" action="{{ url_for('auth.register') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="mb-3">
+      <label class="form-label">Username</label>
+      <input type="text" class="form-control form-control-dark" name="username" required minlength="3" autofocus>
+    </div>
+    <div class="mb-3">
+      <label class="form-label">Email</label>
+      <input type="email" class="form-control form-control-dark" name="email" required>
+    </div>
+    <div class="mb-3">
+      <label class="form-label">Password (min 8 characters)</label>
+      <input type="password" class="form-control form-control-dark" name="password" required minlength="8">
+    </div>
+    <div class="mb-4">
+      <label class="form-label">Confirm password</label>
+      <input type="password" class="form-control form-control-dark" name="confirm_password" required minlength="8">
+    </div>
+    <button type="submit" class="btn btn-info w-100 fw-semibold text-dark">
+      <i class="bi bi-person-plus me-1"></i>Create admin account
+    </button>
+  </form>
+  {% endif %}
+{% endblock %}
+{% block auth_footer %}
+  <a href="{{ url_for('auth.login') }}" class="text-info text-decoration-none">Back to login</a>
+{% endblock %}

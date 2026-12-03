@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Reports{% endblock %}
+{% block page_title %}<i class="bi bi-file-earmark-text me-2"></i>Reports{% endblock %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card mb-3">
+      <div class="card-header"><i class="bi bi-download me-2"></i>Generate &amp; download</div>
+      <div class="card-body d-flex gap-2 flex-wrap">
+        <a href="/api/reports/csv" class="btn btn-success"><i class="bi bi-filetype-csv me-1"></i>Download CSV report</a>
+        <a href="/api/reports/pdf" class="btn btn-danger"><i class="bi bi-filetype-pdf me-1"></i>Download PDF report</a>
+        <button class="btn btn-outline-info" id="btnRefresh"><i class="bi bi-arrow-repeat me-1"></i>Refresh summary</button>
+      </div>
+      <div class="card-body pt-0 small text-secondary">
+        Reports contain: resource inventory with classifications, cost summary (actual + estimates),
+        service breakdown, latest recommendations and alerts. Generation is audit-logged. Admin role required for downloads.
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><i class="bi bi-clipboard-data me-2"></i>Live summary (what the report will contain)</div>
+      <div class="card-body" id="summaryBox"><span class="text-secondary small">Loading...</span></div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header"><i class="bi bi-clock-history me-2"></i>Recent report activity (audit)</div>
+      <div class="card-body p-0">
+        {% if history %}
+        <ul class="list-group list-group-flush">
+          {% for h in history %}
+          <li class="list-group-item bg-transparent py-2 small">
+            <i class="bi bi-file-earmark me-1 text-info"></i>{{ h.resource_ref }}
+            <div class="text-secondary smaller">{{ h.username }} &middot; {{ h.created_at }}</div>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="p-3 text-secondary small">No reports generated yet.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  function loadSummary() {
+    fetchJSON("/api/reports/summary").then(res => {
+      if (!res.ok) { document.getElementById("summaryBox").textContent = "Failed to load."; return; }
+      document.getElementById("summaryBox").innerHTML = `
+        <div class="row text-center g-2">
+          <div class="col-4 col-md-2"><div class="mini-stat"><span class="value">${res.resources}</span><span class="label">Resources</span></div></div>
+          <div class="col-4 col-md-2"><div class="mini-stat"><span class="value text-danger">${res.idle}</span><span class="label">Idle</span></div></div>
+          <div class="col-4 col-md-2"><div class="mini-stat"><span class="value text-warning">${res.underutilized}</span><span class="label">Under-utilized</span></div></div>
+          <div class="col-6 col-md-3"><div class="mini-stat"><span class="value">$${res.idle_waste.toFixed(2)}</span><span class="label">Idle waste est.</span></div></div>
+          <div class="col-6 col-md-3"><div class="mini-stat"><span class="value">$${res.cost.toFixed(2)}</span><span class="label">MTD cost (actual)</span></div></div>
+          <div class="col-6 col-md-3"><div class="mini-stat"><span class="value">$${res.potential_savings.toFixed(2)}</span><span class="label">Potential savings est.</span></div></div>
+          <div class="col-6 col-md-3"><div class="mini-stat"><span class="value">${res.open_recommendations}</span><span class="label">Open recs</span></div></div>
+        </div>`;
+    }).catch(e => toast(e.message, "danger"));
+  }
+  loadSummary();
+  document.getElementById("btnRefresh").onclick = loadSummary;
+});
+</script>
+{% endblock %}

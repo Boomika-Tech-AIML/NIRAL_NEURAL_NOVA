@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block title %}Admin Panel{% endblock %}
+{% block page_title %}<i class="bi bi-shield-lock me-2"></i>Admin Panel{% endblock %}
+{% block content %}
+<div class="row g-3 mb-3" id="statsRow">
+  <div class="col-6 col-md-2"><div class="card kpi-card"><div class="card-body"><div class="kpi-value">{{ stats.users }}</div><div class="kpi-label">Users</div></div></div></div>
+  <div class="col-6 col-md-2"><div class="card kpi-card"><div class="card-body"><div class="kpi-value">{{ stats.aws_accounts }}</div><div class="kpi-label">AWS accounts</div></div></div></div>
+  <div class="col-6 col-md-2"><div class="card kpi-card"><div class="card-body"><div class="kpi-value">{{ stats.resources }}</div><div class="kpi-label">Resources</div></div></div></div>
+  <div class="col-6 col-md-2"><div class="card kpi-card"><div class="card-body"><div class="kpi-value">{{ stats.metric_rows }}</div><div class="kpi-label">Metric rows</div></div></div></div>
+  <div class="col-6 col-md-2"><div class="card kpi-card"><div class="card-body"><div class="kpi-value">{{ stats.ml_predictions }}</div><div class="kpi-label">ML predictions</div></div></div></div>
+  <div class="col-6 col-md-2"><div class="card kpi-card"><div class="card-body"><div class="kpi-value">{{ stats.training_runs }}</div><div class="kpi-label">Training runs</div></div></div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card mb-3">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-people me-2"></i>User management (role-based access)</span>
+        <button class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#userModal">
+          <i class="bi bi-person-plus me-1"></i>Add user</button>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-dark-clean align-middle mb-0">
+          <thead><tr><th>User</th><th>Email</th><th>Role</th><th>Status</th><th>Last login</th><th>Actions</th></tr></thead>
+          <tbody>
+            {% for u in users %}
+            <tr data-user="{{ u.user_id }}">
+              <td class="fw-semibold">{{ u.username }} {{ '<span class="badge bg-info text-dark ms-1">you</span>'|safe if u.username == current_user.username }}</td>
+              <td class="small">{{ u.email }}</td>
+              <td>
+                <select class="form-select form-select-sm form-select-dark role-select" data-id="{{ u.user_id }}"
+                        {{ 'disabled' if u.username == current_user.username }}>
+                  <option value="ADMIN" {{ 'selected' if u.role == 'ADMIN' }}>ADMIN</option>
+                  <option value="VIEWER" {{ 'selected' if u.role == 'VIEWER' }}>VIEWER</option>
+                </select>
+              </td>
+              <td><span class="badge {{ 'bg-success' if u.is_active else 'bg-secondary' }}">{{ 'active' if u.is_active else 'disabled' }}</span></td>
+              <td class="small text-secondary">{{ u.last_login_at or 'never' }}</td>
+              <td>
+                <div class="d-flex gap-1">
+                  <button class="btn btn-sm btn-outline-warning btn-toggle-user" data-id="{{ u.user_id }}"
+                          title="{{ 'Disable' if u.is_active else 'Enable' }}"
+                          {{ 'disabled' if u.username == current_user.username }}>
+                    <i class="bi bi-toggle-{{ 'on' if u.is_active else 'off' }}"></i></button>
+                  <button class="btn btn-sm btn-outline-info btn-reset-pw" data-id="{{ u.user_id }}"
+                          {{ 'disabled' if u.username == current_user.username }} title="Reset password">
+                    <i class="bi bi-key"></i></button>
+                  <button class="btn btn-sm btn-outline-danger btn-del-user" data-id="{{ u.user_id }}"
+                          {{ 'disabled' if u.username == current_user.username }} title="Delete">
+                    <i class="bi bi-trash"></i></button>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><i class="bi bi-activity me-2"></i>Recent activity (audit log)</div>
+      <div class="card-body p-0">
+        <ul class="list-group list-group-flush">
+          {% for a in recent_actions %}
+          <li class="list-group-item bg-transparent py-2 small">
+            <span class="badge bg-secondary me-2">{{ a.action }}</span>
+            {{ a.username or 'system' }} {{ '→ ' + (a.resource_ref or '') if a.resource_ref else '' }}
+            <span class="text-secondary float-end">{{ a.created_at }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        <div class="p-2 border-top"><a href="{{ url_for('history.page') }}" class="small text-info text-decoration-none">Full activity history →</a></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card mb-3">
+      <div class="card-header"><i class="bi bi-heart-pulse me-2"></i>System health</div>
+      <div class="card-body" id="healthBox"><span class="text-secondary small">Checking...</span></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><i class="bi bi-database-gear me-2"></i>Database &amp; tools</div>
+      <div class="card-body small">
+        <p class="text-secondary">Existing MySQL schema (<code>cloud_guardian</code>) is used as-is.
+          The additional application tables (users, audit, notifications, settings, training history) were
+          created by <code>database/migrations/001_add_application_tables.sql</code> via
+          <code>flask init-app</code>.</p>
+        <p class="mb-1"><b>Sample data:</b> <code>python database/seed_data.py</code> inserts clearly-labelled
+          SAMPLE resources/metrics/costs for offline demo &amp; ML testing. It never touches real AWS data.</p>
+        <p class="mb-0 text-secondary">CLI model training: <code>python ml_models/train_model.py --all</code></p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- add user modal -->
+<div class="modal fade" id="userModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content modal-dark">
+      <div class="modal-header"><h5 class="modal-title">Add user</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="mb-2"><label class="form-label small">Username</label>
+          <input class="form-control form-control-dark" id="nuUsername" minlength="3"></div>
+        <div class="mb-2"><label class="form-label small">Email</label>
+          <input type="email" class="form-control form-control-dark" id="nuEmail"></div>
+        <div class="mb-2"><label class="form-label small">Password (min 8)</label>
+          <input type="password" class="form-control form-control-dark" id="nuPassword" minlength="8"></div>
+        <div><label class="form-label small">Role</label>
+          <select class="form-select form-select-dark" id="nuRole">
+            <option value="VIEWER">VIEWER (read-only)</option>
+            <option value="ADMIN">ADMIN (full access)</option>
+          </select></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-success" id="btnCreateUser">Create</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  fetchJSON("/api/admin/status").then(res => {
+    document.getElementById("healthBox").innerHTML = res.database_ok
+      ? `<div class="text-success"><i class="bi bi-check-circle me-1"></i>MySQL connection healthy.
+         ${res.stats.metric_rows} metric rows &middot; ${res.stats.resources} resources.</div>`
+      : `<div class="text-danger"><i class="bi bi-x-circle me-1"></i>Database problem: ${res.database_error}</div>`;
+  }).catch(e => { document.getElementById("healthBox").textContent = "Health check failed: " + e.message; });
+
+  document.getElementById("btnCreateUser").onclick = () => {
+    const payload = {
+      username: document.getElementById("nuUsername").value,
+      email: document.getElementById("nuEmail").value,
+      password: document.getElementById("nuPassword").value,
+      role: document.getElementById("nuRole").value
+    };
+    fetchJSON("/api/admin/users", {method: "POST", body: JSON.stringify(payload)})
+      .then(res => { toast(res.message || res.error, res.ok ? "success" : "danger");
+        if (res.ok) setTimeout(() => location.reload(), 900); })
+      .catch(e => toast(e.message, "danger"));
+  };
+
+  document.querySelectorAll(".role-select").forEach(sel => sel.onchange = () => {
+    fetchJSON(`/api/admin/users/${sel.dataset.id}/role`, {method: "POST",
+      body: JSON.stringify({role: sel.value})})
+      .then(res => { toast(res.message || res.error, res.ok ? "success" : "danger");
+        if (res.ok) setTimeout(() => location.reload(), 700); })
+      .catch(e => toast(e.message, "danger"));
+  });
+
+  document.querySelectorAll(".btn-toggle-user").forEach(b => b.onclick = () => {
+    fetchJSON(`/api/admin/users/${b.dataset.id}/active`, {method: "POST", body: "{}"})
+      .then(res => { toast(res.message || res.error, res.ok ? "success" : "danger");
+        setTimeout(() => location.reload(), 700); })
+      .catch(e => toast(e.message, "danger"));
+  });
+
+  document.querySelectorAll(".btn-reset-pw").forEach(b => b.onclick = () => {
+    const pw = prompt("New password (min 8 characters):");
+    if (!pw) return;
+    if (pw.length < 8) { toast("Password must be at least 8 characters.", "warning"); return; }
+    fetchJSON(`/api/admin/users/${b.dataset.id}/password`, {method: "POST",
+      body: JSON.stringify({password: pw})})
+      .then(res => toast(res.message || res.error, res.ok ? "success" : "danger"))
+      .catch(e => toast(e.message, "danger"));
+  });
+
+  document.querySelectorAll(".btn-del-user").forEach(b => b.onclick = () => {
+    confirmAction("Delete this user?", "The user account is removed. Audit entries are kept.",
+      () => fetchJSON(`/api/admin/users/${b.dataset.id}/delete`, {method: "POST", body: "{}"})
+        .then(res => { toast(res.message || res.error, res.ok ? "success" : "danger");
+          if (res.ok) setTimeout(() => location.reload(), 700); })
+        .catch(e => toast(e.message, "danger")));
+  });
+});
+</script>
+{% endblock %}

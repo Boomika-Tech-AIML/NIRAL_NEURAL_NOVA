@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% block title %}Usage Prediction{% endblock %}
+{% block page_title %}<i class="bi bi-graph-up-arrow me-2"></i>ML Usage Prediction (Random Forest){% endblock %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card mb-3">
+      <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span><i class="bi bi-cpu me-2"></i>Predict resource usage</span>
+        <div class="d-flex gap-2">
+          <select id="resourceSelect" class="form-select form-select-dark form-select-sm w-auto">
+            <option value="">-- select instance --</option>
+            {% for r in resources %}
+            <option value="{{ r.resource_id }}">{{ r.display_name }} ({{ r.instance_type or '?'}}, {{ r.state }})</option>
+            {% endfor %}
+          </select>
+          <input type="number" id="horizon" class="form-control form-control-dark form-select-sm w-auto" value="{{ horizon }}" min="1" max="168" title="Horizon (hours)">
+          <button class="btn btn-sm btn-info text-dark" id="btnPredict"><i class="bi bi-magic me-1"></i>Predict</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <canvas id="predChart" height="130"></canvas>
+        <div id="predEmpty" class="empty-chart-note d-none">Train a model for this instance first, then predict.</div>
+        <div id="predSummary" class="mt-3"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-mortarboard me-2"></i>Model training</span>
+        <button class="btn btn-sm btn-success" id="btnTrainAll"><i class="bi bi-lightning me-1"></i>Train all running instances</button>
+      </div>
+      <div class="card-body p-0">
+        {% if resources %}
+        <div class="table-responsive">
+        <table class="table table-dark-clean mb-0 align-middle">
+          <thead><tr><th>Instance</th><th>Type</th><th>State</th><th>Train model</th></tr></thead>
+          <tbody>
+            {% for r in resources %}
+            <tr>
+              <td><a class="text-info text-decoration-none" href="{{ url_for('resources.detail_page', resource_id=r.resource_id) }}">{{ r.display_name }}</a></td>
+              <td>{{ r.instance_type or '-' }}</td>
+              <td><span class="badge state-{{ r.state|lower }}">{{ r.state }}</span></td>
+              <td><button class="btn btn-sm btn-outline-info btn-train" data-id="{{ r.resource_id }}" data-name="{{ r.display_name }}">
+                <i class="bi bi-cpu me-1"></i>Train</button></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        </div>
+        {% else %}
+        <div class="p-4 text-center text-secondary small">No instances in the database yet. Connect AWS &amp; sync first.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header"><i class="bi bi-clipboard-data me-2"></i>Model status</div>
+      <div class="card-body small">
+        <p class="text-secondary mb-2">Models: <b>RandomForestRegressor</b> (usage prediction, v1) &middot;
+          minimum {{ min_samples_train }} supervised samples required per metric.</p>
+        <div id="modelStatusList">
+          {% if status.latest %}
+          <ul class="list-group list-group-flush">
+            {% for run in status.latest[:8] %}
+            <li class="list-group-item bg-transparent py-2">
+              <span class="badge {{ 'bg-success' if run.status == 'SUCCESS' else ('bg-warning text-dark' if run.status == 'INSUFFICIENT_DATA' else 'bg-danger') }} me-2">{{ run.status.replace('_',' ') }}</span>
+              <span class="small">{{ run.model_name }} &middot; {{ run.metric_name or '-' }} &middot; resource {{ run.resource_id or '-' }}</span>
+              <div class="text-secondary smaller mt-1">{{ run.trained_at }} &middot; {{ run.train_samples }} samples
+                {% if run.mae is not none %} &middot; MAE {{ '%.2f'|format(run.mae) }}{% endif %}
+                {% if run.r2_score is not none %} &middot; R² {{ '%.3f'|format(run.r2_score) }}{% endif %}</div>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <div class="text-secondary">No models trained yet. Click <b>Train</b> on an instance with enough metric history.</div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="card mt-3">
+      <div class="card-header"><i class="bi bi-database me-2"></i>Training data availability</div>
+      <div class="card-body small">
+        <p class="text-secondary mb-1">CloudWatch metric rows per resource (last 30 days):</p>
+        {% if status.metric_row_counts %}
+          <ul class="mb-0">
+          {% for rid, count in status.metric_row_counts.items() %}
+            <li>Resource {{ rid }}: <b>{{ count }}</b> rows {{ '(enough)' if count >= min_samples_train else '(not enough yet)' }}</li>
+          {% endfor %}
+          </ul>
+        {% else %}
+          <div class="text-secondary">No metric rows stored. Sync AWS data and let CloudWatch accumulate history.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let predChart = null;
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll(".btn-train").forEach(btn => {
+    btn.onclick = () => {
+      setLoading(true, "Training RandomForestRegressor (CPU + memory)... this can take a few seconds");
+      fetchJSON(`/api/ml/train/${btn.dataset.id}`, {method: "POST", body: "{}"}).then(res => {
+        setLoading(false);
+        if (res.ok) {
+          const d = res.result.detail;
+          const cpu = d.cpu || {}, mem = d.memory || {};
+          toast(res.message, "success");
+          if (cpu.status === "SUCCESS") toast(`CPU model: MAE ${cpu.mae}` + (cpu.r2 !== null && cpu.r2 !== undefined ? `, R² ${cpu.r2}` : ""), "info");
+          if (mem.status === "SUCCESS") toast(`Memory model: MAE ${mem.mae}` + (mem.r2 !== null && mem.r2 !== undefined ? `, R² ${mem.r2}` : ""), "info");
+          if (mem.status === "INSUFFICIENT_DATA") toast("Memory model needs CloudWatch Agent metrics (see data availability).", "warning");
+        } else {
+          toast(res.error || "Training failed", "danger");
+          if (res.detail) console.warn(res.detail);
+        }
+      }).catch(e => { setLoading(false); toast(e.message, "danger"); });
+    };
+  });
+
+  document.getElementById("btnTrainAll").onclick = () => {
+    setLoading(true, "Training models for up to 10 running instances...");
+    fetchJSON("/api/ml/train-all", {method: "POST", body: "{}"}).then(res => {
+      setLoading(false);
+      toast(res.message || res.error, res.ok ? "success" : "danger");
+      if (res.ok) setTimeout(() => location.reload(), 1600);
+    }).catch(e => { setLoading(false); toast(e.message, "danger"); });
+  };
+
+  document.getElementById("btnPredict").onclick = () => {
+    const rid = document.getElementById("resourceSelect").value;
+    if (!rid) { toast("Select an instance first.", "warning"); return; }
+    const horizon = parseInt(document.getElementById("horizon").value || "{{ horizon }}", 10);
+    setLoading(true, "Predicting next " + horizon + "h with the trained model...");
+    fetchJSON(`/api/ml/predict/${rid}`, {method: "POST", body: JSON.stringify({horizon_hours: horizon})})
+      .then(res => {
+        setLoading(false);
+        if (!res.ok) {
+          toast(res.error || "Prediction failed", "danger");
+          if (res.detail) console.warn(res.detail);
+          return;
+        }
+        const r = res.result;
+        const seriesList = [];
+        ["cpu", "memory"].forEach(m => {
+          const p = r.predictions[m];
+          if (p && p.status === "SUCCESS") {
+            seriesList.push({label: `${m.toUpperCase()} predicted %`, data: p.series.values,
+                             borderColor: m === "cpu" ? "#22d3ee" : "#a78bfa", tension: .3});
+            toast(`${m.toUpperCase()}: predicted avg ${p.predicted_avg}% (max ${p.predicted_max}%) → ${p.label}`, "info");
+          } else if (p) {
+            toast(`${m.toUpperCase()}: ${p.message}`, "warning");
+          }
+        });
+        toggle("predEmpty", seriesList.length === 0);
+        if (predChart) predChart.destroy();
+        if (seriesList.length) {
+          const times = r.predictions.cpu.status === "SUCCESS" ? r.predictions.cpu.series.times
+                        : r.predictions.memory.series.times;
+          predChart = lineChart("predChart", times, seriesList, {suggestedMax: 100});
+          document.getElementById("predSummary").innerHTML =
+            `<div class="alert alert-info py-2 small mb-0"><i class="bi bi-lightbulb me-1"></i>
+             ${res.config_recommendation || ""}</div>`;
+        }
+      }).catch(e => { setLoading(false); toast(e.message, "danger"); });
+  };
+});
+</script>
+{% endblock %}

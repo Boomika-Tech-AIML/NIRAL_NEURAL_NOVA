@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% block title %}AWS Connection{% endblock %}
+{% block page_title %}<i class="bi bi-plug me-2"></i>AWS Connection Settings{% endblock %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header"><i class="bi bi-link-45deg me-2"></i>Connect / verify AWS account</div>
+      <div class="card-body">
+        <div class="alert alert-light small border-secondary mb-3">
+          <i class="bi bi-shield-check me-1 text-success"></i>
+          Credentials are <b>never stored in this app or the database</b>. This app uses the standard AWS
+          credential chain: environment variables from <code>.env</code>, a named profile, <code>~/.aws/credentials</code>,
+          or an IAM role. Use least-privilege IAM permissions (see README).
+        </div>
+        <form id="connectForm" class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label">Account name (label in this app)</label>
+            <input class="form-control form-control-dark" id="accountName" value="My AWS Account" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Default region</label>
+            <input class="form-control form-control-dark" id="defaultRegion" value="us-east-1" required>
+          </div>
+          <div class="col-12 d-flex gap-2 flex-wrap">
+            <button type="button" class="btn btn-info text-dark" id="btnTest"><i class="bi bi-shield-check me-1"></i>Test connection</button>
+            <button type="submit" class="btn btn-success"><i class="bi bi-link-45deg me-1"></i>Connect AWS</button>
+            <button type="button" class="btn btn-warning text-dark" id="btnSync"><i class="bi bi-arrow-repeat me-1"></i>Refresh / Sync AWS data</button>
+          </div>
+        </form>
+        <div id="testResult" class="mt-3 small"></div>
+      </div>
+    </div>
+
+    <div class="card mt-3">
+      <div class="card-header"><i class="bi bi-globe me-2"></i>Regions to scan (multi-region sync)</div>
+      <div class="card-body">
+        <div id="regionList" class="region-chip-list mb-2"><span class="text-secondary small">Loading available regions...</span></div>
+        <button class="btn btn-sm btn-outline-info" id="btnSaveRegions"><i class="bi bi-save me-1"></i>Save selected regions</button>
+        <div class="form-text">Syncing many regions takes longer. Selected: <span id="regionCount">0</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header"><i class="bi bi-people me-2"></i>Connected accounts</div>
+      <div class="card-body p-0">
+        {% if accounts %}
+        <table class="table table-dark-clean mb-0">
+          <thead><tr><th>Account</th><th>AWS number</th><th>Region</th><th>Status</th><th>Last sync</th></tr></thead>
+          <tbody>
+          {% for a in accounts %}
+            <tr>
+              <td>{{ a.account_name }}</td>
+              <td class="font-monospace small">{{ a.aws_account_number }}</td>
+              <td>{{ a.default_region }}</td>
+              <td><span class="badge status-{{ a.connection_status|lower }}">{{ a.connection_status }}</span></td>
+              <td class="small text-secondary">{{ a.last_sync_at or '-' }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="p-4 text-center text-secondary small">
+          <i class="bi bi-cloud-slash fs-3 d-block mb-2"></i>No AWS account connected yet.<br>
+          Configure credentials, then click <b>Connect AWS</b>.
+        </div>
+        {% endif %}
+      </div>
+    </div>
+    <div class="card mt-3">
+      <div class="card-header"><i class="bi bi-list-check me-2"></i>Synchronization checklist</div>
+      <div class="card-body small">
+        <ul class="mb-0">
+          <li>EC2 instances (all selected regions)</li>
+          <li>CloudWatch metrics: CPU, network, disk (hourly, last 7 days)</li>
+          <li>Memory metrics <b>only</b> when the CloudWatch Agent is installed</li>
+          <li>Cost Explorer: daily cost by service (30 days) and per-resource (best effort)</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const isAdmin = {{ 'true' if current_user and current_user.role == 'ADMIN' else 'false' }};
+document.addEventListener("DOMContentLoaded", () => {
+  // ---- load regions ----
+  fetchJSON("/api/aws/regions").then(res => {
+    const box = document.getElementById("regionList");
+    box.innerHTML = "";
+    (res.available || []).forEach(r => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "region-chip" + ((res.selected || []).includes(r) ? " selected" : "");
+      chip.textContent = r;
+      chip.dataset.region = r;
+      chip.onclick = () => chip.classList.toggle("selected");
+      box.appendChild(chip);
+    });
+    if (res.session_error) {
+      box.innerHTML = `<div class="text-warning small"><i class="bi bi-exclamation-triangle me-1"></i>AWS credentials not configured (${res.session_error}). Common regions shown - connect first.</div>`;
+      aws_service.COMMON_REGIONS_placeholder().forEach(r => {
+        const chip = document.createElement("button");
+        chip.type = "button"; chip.className = "region-chip"; chip.textContent = r; chip.dataset.region = r;
+        chip.onclick = () => chip.classList.toggle("selected");
+        box.appendChild(chip);
+      });
+    }
+    updateRegionCount();
+  });
+
+  window.updateRegionCount = function() {
+    document.getElementById("regionCount").textContent =
+      document.querySelectorAll(".region-chip.selected").length;
+  };
+  document.getElementById("regionList").addEventListener("click", updateRegionCount);
+
+  // ---- test connection ----
+  document.getElementById("btnTest").onclick = () => {
+    setLoading(true, "Testing AWS credentials via STS...");
+    fetchJSON("/api/aws/test", {method: "POST"}).then(res => {
+      setLoading(false);
+      const box = document.getElementById("testResult");
+      if (res.ok) {
+        box.innerHTML = `<div class="alert alert-success py-2 mb-0"><i class="bi bi-check-circle me-1"></i>
+          Connected as account <b>${res.account_number}</b> (${res.region}). IAM identity: <code>${res.arn}</code></div>`;
+      } else {
+        box.innerHTML = `<div class="alert alert-danger py-2 mb-0"><i class="bi bi-x-circle me-1"></i>${res.error}</div>`;
+      }
+    }).catch(e => { setLoading(false); toast(e.message, "danger"); });
+  };
+
+  // ---- connect ----
+  document.getElementById("connectForm").onsubmit = (ev) => {
+    ev.preventDefault();
+    const payload = {
+      account_name: document.getElementById("accountName").value,
+      default_region: document.getElementById("defaultRegion").value
+    };
+    setLoading(true, "Connecting to AWS...");
+    fetchJSON("/api/aws/connect", {method: "POST", body: JSON.stringify(payload)}).then(res => {
+      setLoading(false);
+      toast(res.message || res.error, res.ok ? "success" : "danger");
+      if (res.ok) setTimeout(() => location.reload(), 1200);
+    }).catch(e => { setLoading(false); toast(e.message, "danger"); });
+  };
+
+  // ---- sync ----
+  document.getElementById("btnSync").onclick = () => {
+    if (!isAdmin) { toast("Administrator role required to sync.", "warning"); return; }
+    confirmAction("Refresh AWS data?",
+      "This will re-read EC2 inventory (selected regions), pull the last 7 days of CloudWatch metrics and 30 days of Cost Explorer data. It may take a minute.",
+      () => {
+        setLoading(true, "Synchronizing with AWS (instances, metrics, costs)...");
+        fetchJSON("/api/aws/sync", {method: "POST", body: "{}"}).then(res => {
+          setLoading(false);
+          toast(res.message || res.error, res.ok ? "success" : "warning");
+          if (res.summary && res.summary.errors && res.summary.errors.length) {
+            console.warn("Sync errors:", res.summary.errors);
+            res.summary.errors.forEach(e => toast(e, "warning"));
+          } else if (res.ok) {
+            setTimeout(() => location.reload(), 1500);
+          }
+        }).catch(e => { setLoading(false); toast(e.message, "danger"); });
+      });
+  };
+
+  // ---- save regions ----
+  document.getElementById("btnSaveRegions").onclick = () => {
+    if (!isAdmin) { toast("Administrator role required.", "warning"); return; }
+    const regions = [...document.querySelectorAll(".region-chip.selected")].map(c => c.dataset.region);
+    if (!regions.length) { toast("Select at least one region.", "warning"); return; }
+    setLoading(true, "Saving regions...");
+    fetchJSON("/api/aws/regions", {method: "POST", body: JSON.stringify({regions})}).then(res => {
+      setLoading(false);
+      toast(res.message || res.error, res.ok ? "success" : "danger");
+    }).catch(e => { setLoading(false); toast(e.message, "danger"); });
+  };
+});
+
+// placeholder helper when credentials are missing
+window.aws_service = {
+  COMMON_REGIONS_placeholder: () => ["us-east-1","us-east-2","us-west-1","us-west-2","eu-west-1",
+    "eu-west-2","eu-central-1","ap-south-1","ap-southeast-1","ap-southeast-2","ap-northeast-1"]
+};
+</script>
+{% endblock %}

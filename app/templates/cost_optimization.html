@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% block title %}Cost Optimization{% endblock %}
+{% block page_title %}<i class="bi bi-cash-coin me-2"></i>Cost Optimization{% endblock %}
+{% block content %}
+{% set has_billing = overview.has_billing_data %}
+<div class="row g-3 mb-3">
+  <div class="col-6 col-xl-3"><div class="card kpi-card"><div class="card-body">
+    <div class="kpi-icon bg-success bg-opacity-10 text-success"><i class="bi bi-calendar-month"></i></div>
+    <div class="kpi-value">{{ overview.currency }} {{ '%.2f'|format(overview.mtd_cost) }}</div>
+    <div class="kpi-label">Month-to-date cost <span class="badge source-badge">actual</span></div>
+  </div></div></div>
+  <div class="col-6 col-xl-3"><div class="card kpi-card"><div class="card-body">
+    <div class="kpi-icon bg-info bg-opacity-10 text-info"><i class="bi bi-calendar3"></i></div>
+    <div class="kpi-value">{{ overview.currency }} {{ '%.2f'|format(overview.last_30d_cost) }}</div>
+    <div class="kpi-label">Last 30 days <span class="badge source-badge">actual</span></div>
+  </div></div></div>
+  <div class="col-6 col-xl-3"><div class="card kpi-card"><div class="card-body">
+    <div class="kpi-icon bg-danger bg-opacity-10 text-danger"><i class="bi bi-trash3"></i></div>
+    <div class="kpi-value">USD {{ '%.2f'|format(overview.idle.idle_monthly_waste) }}</div>
+    <div class="kpi-label">Idle waste / month <span class="badge badge-estimate">estimate</span></div>
+  </div></div></div>
+  <div class="col-6 col-xl-3"><div class="card kpi-card"><div class="card-body">
+    <div class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="bi bi-piggy-bank"></i></div>
+    <div class="kpi-value">USD {{ '%.2f'|format(overview.savings.potential_monthly) }}</div>
+    <div class="kpi-label">Potential savings / month <span class="badge badge-estimate">estimate</span></div>
+  </div></div></div>
+</div>
+
+{% if not has_billing %}
+<div class="alert alert-info"><i class="bi bi-info-circle me-1"></i>No billing data stored yet.
+  Connect AWS and run a <b>sync</b> (AWS Connection page). Savings figures below are pure estimates from
+  instance pricing until Cost Explorer data arrives.</div>
+{% endif %}
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card mb-3">
+      <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span><i class="bi bi-graph-up me-2"></i>Daily / weekly / monthly cost (actual billing)</span>
+        <div class="d-flex gap-1">
+          <button class="btn btn-sm btn-outline-info active" id="btnDaily">Daily</button>
+          <button class="btn btn-sm btn-outline-info" id="btnWeekly">Weekly</button>
+          <button class="btn btn-sm btn-outline-info" id="btnMonthly">Monthly</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <canvas id="costTrendChart" height="120"></canvas>
+        <div id="costTrendEmpty" class="empty-chart-note d-none">No billing data yet.</div>
+      </div>
+    </div>
+    <div class="card mb-3">
+      <div class="card-header"><i class="bi bi-pie-chart me-2"></i>Service-wise AWS expenditure (90 days)</div>
+      <div class="card-body"><canvas id="serviceChart" height="200"></canvas>
+        <div id="serviceEmpty" class="empty-chart-note d-none">No billing data yet.</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header"><i class="bi bi-hdd me-2"></i>Resource-wise cost (last 7 days, Cost Explorer resource level)</div>
+      <div class="card-body"><canvas id="resourceCostChart" height="180"></canvas>
+        <div id="resourceCostEmpty" class="empty-chart-note d-none">
+          Resource-level cost needs Cost Explorer resource data (activate in AWS Billing &rarr; Cost Management).
+          Service-level data is used until then.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card mb-3">
+      <div class="card-header"><i class="bi bi-wallet2 me-2"></i>Budget monitoring</div>
+      <div class="card-body">
+        {% if overview.budget.configured %}
+        <div class="d-flex justify-content-between small mb-1">
+          <span>{{ overview.currency }} {{ '%.2f'|format(overview.budget.month_to_date) }} of
+            {{ overview.currency }} {{ '%.2f'|format(overview.budget.budget_monthly) }}</span>
+          <span>{{ overview.budget.percent_used }}%</span>
+        </div>
+        <div class="progress" style="height: 12px">
+          <div class="progress-bar {{ 'bg-danger' if overview.budget.percent_used > 90 else ('bg-warning' if overview.budget.percent_used > 75 else 'bg-success') }}"
+               style="width: {{ overview.budget.percent_used if overview.budget.percent_used < 100 else 100 }}%"></div>
+        </div>
+        {% if overview.budget.alerts %}
+          {% for sev, msg in overview.budget.alerts %}
+          <div class="alert alert-{{ 'danger' if sev == 'CRITICAL' else 'warning' }} py-2 small mt-2 mb-0">{{ msg }}</div>
+          {% endfor %}
+        {% endif %}
+        {% else %}
+        <p class="text-secondary small mb-2">No monthly budget set.</p>
+        {% endif %}
+        <div class="input-group input-group-sm mt-2">
+          <span class="input-group-text">USD</span>
+          <input type="number" class="form-control" id="budgetInput" min="0" step="1"
+                 value="{{ '%g'|format(overview.budget.budget_monthly) }}">
+          <button class="btn btn-info text-dark" id="btnSaveBudget"><i class="bi bi-save"></i></button>
+        </div>
+        <div class="form-text">Alerts fire at 80% and 100% of the monthly budget.</div>
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header"><i class="bi bi-hourglass me-2"></i>Idle-resource cost (estimate)</div>
+      <div class="card-body p-0">
+        {% if overview.idle.idle_items %}
+        <ul class="list-group list-group-flush">
+          {% for item in overview.idle.idle_items %}
+          <li class="list-group-item bg-transparent py-2 small d-flex justify-content-between">
+            <span>{{ item.name }} <span class="text-secondary">({{ item.instance_type }}, {{ item.region }})</span></span>
+            <b class="text-danger">USD {{ '%.2f'|format(item.monthly_cost_estimate) }}</b>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="p-3 text-secondary small">No idle resources detected. Run detection on the Idle page.</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><i class="bi bi-arrows-collapse me-2"></i>Right-sizing suggestions (estimate)</div>
+      <div class="card-body p-0">
+        {% if rightsizing %}
+        <ul class="list-group list-group-flush">
+          {% for r in rightsizing %}
+          <li class="list-group-item bg-transparent py-2 small">
+            <b>{{ r.name }}</b> ({{ r.instance_type }})
+            <div class="text-secondary">CPU {{ '%.1f'|format(r.avg_cpu) }}% &middot; Mem {{ '%.1f'|format(r.avg_memory) }}%
+              → suggest <b>{{ r.suggested_type or 'stop when unused' }}</b>
+              &middot; saving ~USD {{ '%.2f'|format(r.estimated_monthly_saving) }}/mo</div>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="p-3 text-secondary small">No right-sizing candidates (or insufficient metrics).</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const daily = {{ overview.daily | tojson }};
+const weekly = {{ overview.weekly | tojson }};
+const monthly = {{ overview.monthly | tojson }};
+const services = {{ overview.services | tojson }};
+const resourceCosts = {{ overview.resources | tojson }};
+
+let trendChart = null, current = "daily";
+function drawTrend() {
+  const cfg = current === "daily" ? daily : (current === "weekly" ? weekly : monthly);
+  const labels = current === "daily" ? (cfg.dates || []) : (cfg.labels || []);
+  const values = cfg.values || [];
+  toggle("costTrendEmpty", labels.length === 0);
+  if (trendChart) trendChart.destroy();
+  trendChart = lineChart("costTrendChart", labels,
+    [{label: `Cost (${current}, actual)`, data: values, borderColor: "#34d399",
+      backgroundColor: "rgba(52,211,153,.15)", fill: true, tension: .3}]);
+}
+document.addEventListener("DOMContentLoaded", () => {
+  drawTrend();
+  toggle("serviceEmpty", services.labels.length === 0);
+  pieChart("serviceChart", services.labels, services.values);
+  toggle("resourceCostEmpty", resourceCosts.labels.length === 0);
+  barChart("resourceCostChart", resourceCosts.labels,
+    [{label: "Cost (7d, actual)", data: resourceCosts.values, backgroundColor: "#38bdf8"}]);
+
+  [["btnDaily","daily"],["btnWeekly","weekly"],["btnMonthly","monthly"]].forEach(([id, mode]) => {
+    document.getElementById(id).onclick = () => {
+      current = mode;
+      document.querySelectorAll("#btnDaily,#btnWeekly,#btnMonthly").forEach(b => b.classList.remove("active"));
+      document.getElementById(id).classList.add("active");
+      drawTrend();
+    };
+  });
+
+  document.getElementById("btnSaveBudget").onclick = () => {
+    const budget = document.getElementById("budgetInput").value;
+    fetchJSON("/api/cost/budget", {method: "POST", body: JSON.stringify({budget_monthly_usd: budget})})
+      .then(res => { toast(res.message || res.error, res.ok ? "success" : "danger");
+        if (res.ok) setTimeout(() => location.reload(), 1000); })
+      .catch(e => toast(e.message, "danger"));
+  };
+});
+</script>
+{% endblock %}

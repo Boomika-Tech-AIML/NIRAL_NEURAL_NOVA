@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Server {{ r.display_name }}{% endblock %}
+{% block page_title %}<i class="bi bi-hdd-network me-2"></i>Server Details: {{ r.display_name }}{% endblock %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header"><i class="bi bi-info-circle me-2"></i>Instance information</div>
+      <table class="table table-dark-clean mb-0">
+        <tbody>
+          <tr><th>Resource ID (DB)</th><td>{{ r.resource_id }}</td></tr>
+          <tr><th>Instance ID</th><td class="font-monospace small">{{ r.cloud_resource_id }}</td></tr>
+          <tr><th>Name</th><td>{{ r.resource_name or '-' }}</td></tr>
+          <tr><th>Region</th><td>{{ r.region }}</td></tr>
+          <tr><th>Type</th><td>{{ r.instance_type or '-' }}</td></tr>
+          <tr><th>State</th><td><span class="badge state-{{ r.resource_state|lower }}">{{ r.resource_state }}</span></td></tr>
+          <tr><th>OS</th><td>{{ r.operating_system or '-' }}</td></tr>
+          <tr><th>vCPU / RAM</th><td>{{ r.vcpu_count or '?' }} / {{ r.memory_gb or '?' }} GB <span class="text-secondary small">(est.)</span></td></tr>
+          <tr><th>First seen</th><td class="small">{{ r.first_seen_at or '-' }}</td></tr>
+          <tr><th>Last seen</th><td class="small">{{ r.last_seen_at or '-' }}</td></tr>
+          <tr><th>Est. hourly cost</th><td>USD {{ '%.4f'|format(hourly_cost_estimate) }} <span class="text-secondary small">est.</span></td></tr>
+          <tr><th>Est. monthly cost</th><td>USD {{ '%.2f'|format(monthly_cost_estimate) }} <span class="text-secondary small">hourly x 720</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card mt-3">
+      <div class="card-header"><i class="bi bi-check2-square me-2"></i>Recent recommendations</div>
+      <div class="card-body p-0">
+        {% if recs %}
+        <ul class="list-group list-group-flush">
+          {% for rec in recs %}
+          <li class="list-group-item bg-transparent py-2">
+            <span class="badge bg-secondary me-1">{{ rec.recommendation_type }}</span>
+            <span class="badge rec-{{ rec.status|lower }} me-2">{{ rec.status }}</span>
+            <span class="small">{{ rec.title }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="p-3 text-secondary small">No recommendations for this instance yet. Run idle detection or ML prediction.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span><i class="bi bi-graph-up me-2"></i>CloudWatch metrics</span>
+        <div class="d-flex gap-2 align-items-center">
+          <select id="hoursSelect" class="form-select form-select-dark form-select-sm w-auto">
+            <option value="24">Last 24 hours</option>
+            <option value="72" selected>Last 3 days</option>
+            <option value="168">Last 7 days</option>
+            <option value="720">Last 30 days</option>
+          </select>
+          <button class="btn btn-sm btn-outline-info" id="btnRefreshMetrics"><i class="bi bi-arrow-repeat"></i></button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div id="metricStats" class="row g-2 mb-3"></div>
+        <canvas id="cpuMemChart" height="110"></canvas>
+        <div id="metricsEmpty" class="empty-chart-note d-none">
+          No CloudWatch data yet. Connect AWS and run a sync; memory appears only with the CloudWatch Agent.
+        </div>
+      </div>
+    </div>
+    <div class="card mt-3">
+      <div class="card-header"><i class="bi bi-arrow-down-up me-2"></i>Network traffic (bytes/hour)</div>
+      <div class="card-body"><canvas id="netChart" height="90"></canvas>
+        <div id="netEmpty" class="empty-chart-note d-none">No network data yet.</div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let cpuChart = null, netChart = null;
+function loadMetrics() {
+  const hours = document.getElementById("hoursSelect").value;
+  setLoading(true, "Loading metrics...");
+  fetchJSON(`/api/resources/{{ r.resource_id }}/metrics?hours=${hours}`).then(res => {
+    setLoading(false);
+    if (!res.ok) { toast(res.error || "Failed to load metrics", "danger"); return; }
+    const s = res.series, st = res.stats;
+    const hasData = st.datapoints > 0;
+    toggle("metricsEmpty", !hasData);
+    toggle("netEmpty", !hasData);
+    document.getElementById("metricStats").innerHTML = `
+      <div class="col-6 col-md-3"><div class="mini-stat"><span class="value">${st.cpu_avg ?? '-'}</span><span class="label">CPU avg %</span></div></div>
+      <div class="col-6 col-md-3"><div class="mini-stat"><span class="value">${st.cpu_max ?? '-'}</span><span class="label">CPU max %</span></div></div>
+      <div class="col-6 col-md-3"><div class="mini-stat"><span class="value">${st.memory_avg ?? 'n/a'}</span><span class="label">Memory avg %${st.has_memory_metrics ? '' : ' (no agent)'}</span></div></div>
+      <div class="col-6 col-md-3"><div class="mini-stat"><span class="value">${st.datapoints}</span><span class="label">Datapoints</span></div></div>`;
+    if (cpuChart) cpuChart.destroy();
+    cpuChart = lineChart("cpuMemChart", s.times, [
+      {label: "CPU %", data: s.cpu, borderColor: "#22d3ee", backgroundColor: "rgba(34,211,238,.12)", fill: true, tension: .3},
+      {label: "Memory %", data: s.memory, borderColor: "#a78bfa", backgroundColor: "rgba(167,139,250,.12)", fill: true, tension: .3}
+    ], {suggestedMax: 100});
+    if (netChart) netChart.destroy();
+    netChart = lineChart("netChart", s.times, [
+      {label: "Network in (bytes)", data: s.net_in, borderColor: "#34d399", tension: .3},
+      {label: "Network out (bytes)", data: s.net_out, borderColor: "#fbbf24", tension: .3}
+    ]);
+  }).catch(e => { setLoading(false); toast(e.message, "danger"); });
+}
+document.addEventListener("DOMContentLoaded", () => {
+  loadMetrics();
+  document.getElementById("btnRefreshMetrics").onclick = loadMetrics;
+  document.getElementById("hoursSelect").onchange = loadMetrics;
+});
+</script>
+{% endblock %}

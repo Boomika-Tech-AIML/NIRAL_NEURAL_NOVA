@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Cost Forecast{% endblock %}
+{% block page_title %}<i class="bi bi-graph-up me-2"></i>Cost Forecasting (Random Forest){% endblock %}
+{% block content %}
+<div class="row g-3 mb-3">
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span><i class="bi bi-magic me-2"></i>Future AWS spend forecast</span>
+        <div class="d-flex gap-2">
+          <input type="number" id="horizon" class="form-control form-control-dark form-select-sm w-auto" value="14" min="1" max="60" title="Days">
+          <button class="btn btn-sm btn-info text-dark" id="btnForecast"><i class="bi bi-play-fill me-1"></i>Generate forecast</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <canvas id="forecastChart" height="120"></canvas>
+        <div id="forecastEmpty" class="empty-chart-note d-none">
+          {% if has_billing %}Press "Generate forecast" to run the model.{% else %}
+          No billing data stored yet - connect AWS and sync Cost Explorer data first.
+          At least 14 days of daily cost history is required.{% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card kpi-card mb-3"><div class="card-body">
+      <div class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="bi bi-cash-stack"></i></div>
+      <div class="kpi-value" id="forecastTotal">-</div>
+      <div class="kpi-label">Forecast total for selected horizon</div>
+    </div></div>
+    <div class="card"><div class="card-body small">
+      <p class="mb-1"><i class="bi bi-info-circle me-1"></i><b>Honest limits:</b> the forecast is a statistical
+        projection (Random Forest on daily totals with lag features). It is <b>not</b> an AWS quote. It needs
+        &ge;14 days of billing history; the model reports its hold-out MAE so you can judge quality.</p>
+      <p class="mb-0 text-secondary">Predictions are stored in <code>ml_predictions</code> (type COST_FORECAST).</p>
+    </div></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let chart = null;
+document.addEventListener("DOMContentLoaded", () => {
+  {% if has_billing and history.dates %}
+  drawChart({{ history | tojson }}, null);
+  toggle("forecastEmpty", false);
+  {% endif %}
+
+  document.getElementById("btnForecast").onclick = () => {
+    const horizon = parseInt(document.getElementById("horizon").value || "14", 10);
+    setLoading(true, "Training forecast model on daily spend...");
+    fetchJSON("/api/cost/forecast", {method: "POST", body: JSON.stringify({horizon_days: horizon})})
+      .then(res => {
+        setLoading(false);
+        if (!res.ok) { toast(res.error || "Forecast failed", "danger"); return; }
+        toast(res.message, "success");
+        drawChart(res.result.history, res.result.forecast);
+        document.getElementById("forecastTotal").textContent =
+          `${res.result.currency} ${res.result.forecast_total.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+        if (res.result.mae !== null && res.result.mae !== undefined) {
+          toast(`Model hold-out MAE: ${res.result.mae} ${res.result.currency}/day`, "info");
+        }
+      }).catch(e => { setLoading(false); toast(e.message, "danger"); });
+  };
+
+  function drawChart(history, forecast) {
+    const labels = [...(history.dates || []), ...((forecast && forecast.dates) || [])];
+    const hist = [...(history.values || []), ...(forecast ? forecast.dates.map(() => null) : [])];
+    const fc = [...(history.values || []).map((_, i) => i === history.values.length - 1 ? history.values[i] : null),
+                ...((forecast && forecast.values) || [])];
+    if (chart) chart.destroy();
+    chart = lineChart("forecastChart", labels, [
+      {label: "Actual daily cost", data: hist, borderColor: "#34d399", backgroundColor: "rgba(52,211,153,.12)", fill: true, tension: .3},
+      {label: "Forecast (RF)", data: fc, borderColor: "#f59e0b", borderDash: [6, 4], tension: .3, spanGaps: true}
+    ]);
+  }
+});
+</script>
+{% endblock %}
