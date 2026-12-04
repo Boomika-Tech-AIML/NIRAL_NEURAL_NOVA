@@ -29,7 +29,15 @@ every real AWS action requires explicit admin approval and confirmation.
 | Reports | CSV + PDF summaries (resources, classifications, costs, savings, recommendations, alerts), generation audit-logged |
 | Admin panel | User management (create / role / enable / reset password / delete), system health, stats |
 | History | Full audit log with search, action filter, pagination |
-
+The most important part of our project is:
+1. Detect idle servers.
+2. Identify underutilised servers.
+3. Detect unused storage.
+4. Identify unattached storage volumes.
+5. Detect unused IP addresses.
+6. Identify resources running without meaningful workloads.
+7. Detect resources that have been inactive for a long time.
+8. Show how much money is being wasted on idle resources.
 All 15 UI pages: Login, Registration, Dashboard, AWS Connection, EC2 Instance Monitoring,
 Server Details, Idle Detection, Usage Prediction, Anomaly Detection, Cost Optimization,
 Cost Forecast, Recommendations, Alerts & Notifications, Reports, Admin Panel,
