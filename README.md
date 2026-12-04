@@ -30,7 +30,7 @@ every real AWS action requires explicit admin approval and confirmation.
 | Admin panel | User management (create / role / enable / reset password / delete), system health, stats |
 | History | Full audit log with search, action filter, pagination |
 
-All 15 UI pages: Login, Registration, Dashboard, AWS Connection, EC2 Monitoring,
+All 15 UI pages: Login, Registration, Dashboard, AWS Connection, EC2 Instance Monitoring,
 Server Details, Idle Detection, Usage Prediction, Anomaly Detection, Cost Optimization,
 Cost Forecast, Recommendations, Alerts & Notifications, Reports, Admin Panel,
 Activity History.
