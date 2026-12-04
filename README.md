@@ -41,8 +41,8 @@ Activity History.
 
 Python 3.10+ (tested on 3.12) - Flask 3 - MySQL 8.0 (existing `cloud_guardian` schema,
 SQLAlchemy + PyMySQL) - Boto3 (EC2 / CloudWatch / Cost Explorer / STS) - Pandas / NumPy -
-scikit-learn (RandomForestRegressor, IsolationForest) + joblib - Chart.js 4 - Bootstrap 5
-(dark SaaS theme) - SMTP email - Firebase Cloud Messaging HTTP v1 - ReportLab (PDF).
+scikit-learn (RandomForestRegressor,IsolationForest) + joblib - Chart.js 4 - Bootstrap 5
+(dark SaaS theme) - SMTP email - Firebase Cloud Messaging HTTP v1 - ReportLab (PDF,CSV).
 
 ---
 
